@@ -29,11 +29,11 @@ defmodule Req.NDJSON do
   """
 
   @doc false
-  def decode_init(:buffer) do
+  def decode_init(:buffer, _req) do
     {:buffer, "", []}
   end
 
-  def decode_init(:stream) do
+  def decode_init(:stream, _req) do
     {:stream, ""}
   end
 

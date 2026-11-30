@@ -267,9 +267,9 @@ defmodule Req.DecodeTest do
   end
 
   defmodule UpcaseDecoder do
-    def decode_init(:buffer), do: {:buffer, ""}
+    def decode_init(:buffer, _req), do: {:buffer, ""}
 
-    def decode_init(:stream), do: :stream
+    def decode_init(:stream, _req), do: :stream
 
     def decode_chunk({:buffer, buffer}, data), do: {:ok, data, {:buffer, [buffer | data]}}
 

@@ -7,12 +7,12 @@ defmodule Req.JSON do
   """
 
   @doc false
-  def decode_init(:buffer) do
+  def decode_init(:buffer, _req) do
     {:continue, state} = :json.decode_start("", nil, %{null: nil})
     {:buffer, state}
   end
 
-  def decode_init(:stream) do
+  def decode_init(:stream, _req) do
     :stream
   end
 

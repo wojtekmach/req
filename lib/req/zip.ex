@@ -38,11 +38,11 @@ defmodule Req.ZIP do
   end
 
   @doc false
-  def decode_init(:buffer) do
+  def decode_init(:buffer, _req) do
     {:buffer, ""}
   end
 
-  def decode_init(:stream) do
+  def decode_init(:stream, _req) do
     :stream
   end
 

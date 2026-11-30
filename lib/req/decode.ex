@@ -127,10 +127,10 @@ defmodule Req.Decode do
             mod when is_atom(mod) ->
               cond do
                 match?(%Req.Buffer{}, acc) ->
-                  decode_init(mod, :buffer)
+                  decode_init(mod, :buffer, req)
 
                 req.into == nil ->
-                  decode_init(mod, :stream)
+                  decode_init(mod, :stream, req)
 
                 true ->
                   false
@@ -285,8 +285,8 @@ defmodule Req.Decode do
     end
   end
 
-  defp decode_init(mod, mode) do
-    {mod, mod.decode_init(mode)}
+  defp decode_init(mod, mode, req) do
+    {mod, mod.decode_init(mode, req)}
   rescue
     e in UndefinedFunctionError ->
       if function_exported?(mod, :decode, 1) do
