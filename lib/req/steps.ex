@@ -67,6 +67,7 @@ defmodule Req.Steps do
       :form,
       :form_multipart,
       :json,
+      :json_library,
       :compress_body,
       :checksum,
       :aws_sigv4,
@@ -287,7 +288,9 @@ defmodule Req.Steps do
         |> then(&maybe_put_content_length(&1, multipart.size))
 
       data = request.options[:json] ->
-        %{request | body: JSON.encode_to_iodata!(data)}
+        json_library = request.options[:json_library] || Req.JSON
+
+        %{request | body: json_library.encode_to_iodata!(data)}
         |> Req.Request.put_new_header("content-type", "application/json")
         |> Req.Request.put_new_header("accept", "application/json")
 

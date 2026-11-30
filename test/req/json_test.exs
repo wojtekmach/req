@@ -102,3 +102,59 @@ defmodule Req.JSONTest do
     assert resp.body == ""
   end
 end
+
+defmodule TestJSON do
+  @behaviour Req.JSON
+
+  @impl true
+  def encode_to_iodata!(term), do: JSON.encode_to_iodata!(term)
+
+  @impl true
+  def decode(binary), do: JSON.decode(binary)
+
+  @impl true
+  def decode_start(binary, acc, decoders), do: :json.decode_start(binary, acc, decoders)
+
+  @impl true
+  def decode_continue(data, state), do: :json.decode_continue(data, state)
+end
+
+defmodule Req.JSONContractTest do
+  use Req.Case,
+    async: true,
+    parameterize: [
+      %{options: []},
+      %{options: [json_library: Glazer.JSON]},
+      %{options: [json_library: TestJSON]}
+    ]
+
+  test "contract: encoding", %{options: options} do
+    pid = self()
+
+    plug = fn conn ->
+      {:ok, body, conn} = read_body(conn)
+      send(pid, {:body, body})
+      send_resp(conn, 200, "ok")
+    end
+
+    Req.request!([plug: plug, json: %{a: [1, nil]}] ++ options)
+    assert_received {:body, body}
+    assert JSON.decode!(body) == %{"a" => [1, nil]}
+  end
+
+  test "contract: decoding", %{options: options} do
+    plug = fn conn ->
+      Req.Test.json(conn, %{a: [1, nil]})
+    end
+
+    assert Req.request!([plug: plug] ++ options).body == %{"a" => [1, nil]}
+
+    plug = fn conn ->
+      conn
+      |> put_resp_content_type("application/x-ndjson")
+      |> send_resp(200, ~s({"a":1}\n{"b":null}\n))
+    end
+
+    assert Req.request!([plug: plug] ++ options).body == [%{"a" => 1}, %{"b" => nil}]
+  end
+end

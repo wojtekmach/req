@@ -6,10 +6,35 @@ defmodule Req.JSON do
   and `application/vnd.api+json`.
   """
 
+  @callback encode_to_iodata!(term()) :: iodata()
+
+  @callback decode(binary()) :: {:ok, term()} | {:error, term()}
+
+  @callback decode_start(binary(), term(), map()) ::
+              {:continue, term()} | {term(), term(), binary()}
+
+  @callback decode_continue(binary() | :end_of_input, term()) ::
+              {:continue, term()} | {term(), term(), binary()}
+
+  @behaviour __MODULE__
+
+  @impl true
+  def encode_to_iodata!(term), do: JSON.encode_to_iodata!(term)
+
+  @impl true
+  def decode(binary), do: JSON.decode(binary)
+
+  @impl true
+  def decode_start(binary, acc, decoders), do: :json.decode_start(binary, acc, decoders)
+
+  @impl true
+  def decode_continue(data, state), do: :json.decode_continue(data, state)
+
   @doc false
-  def decode_init(:buffer, _req) do
-    {:continue, state} = :json.decode_start("", nil, %{null: nil})
-    {:buffer, state}
+  def decode_init(:buffer, req) do
+    json_library = req.options[:json_library] || __MODULE__
+    {:continue, state} = json_library.decode_start("", nil, %{null: nil})
+    {:buffer, json_library, state}
   end
 
   def decode_init(:stream, _req) do
@@ -17,10 +42,14 @@ defmodule Req.JSON do
   end
 
   @doc false
-  def decode_chunk({:buffer, state}, data) do
-    case :json.decode_continue(data, state) do
+  def decode_chunk({:buffer, :done, _decoded} = state, data) do
+    decode_trailing(state, data)
+  end
+
+  def decode_chunk({:buffer, json_library, state}, data) do
+    case json_library.decode_continue(data, state) do
       {:continue, state} ->
-        {:ok, nil, {:buffer, state}}
+        {:ok, nil, {:buffer, json_library, state}}
 
       {decoded, _acc = nil, rest} ->
         decode_trailing({:buffer, :done, decoded}, rest)
@@ -28,10 +57,6 @@ defmodule Req.JSON do
   rescue
     err in ErlangError ->
       {:error, %JSON.DecodeError{message: err_message(err.original)}}
-  end
-
-  def decode_chunk({:buffer, :done, _decoded} = state, data) do
-    decode_trailing(state, data)
   end
 
   def decode_chunk(:stream, data) do
@@ -43,8 +68,8 @@ defmodule Req.JSON do
     {:ok, decoded}
   end
 
-  def decode_finish({:buffer, state}) do
-    {decoded, nil, ""} = :json.decode_continue(:end_of_input, state)
+  def decode_finish({:buffer, json_library, state}) do
+    {decoded, nil, ""} = json_library.decode_continue(:end_of_input, state)
     {:ok, decoded}
   rescue
     err in ErlangError ->

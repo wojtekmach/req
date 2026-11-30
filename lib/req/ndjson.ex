@@ -29,36 +29,36 @@ defmodule Req.NDJSON do
   """
 
   @doc false
-  def decode_init(:buffer, _req) do
-    {:buffer, "", []}
+  def decode_init(:buffer, req) do
+    {:buffer, req.options[:json_library] || Req.JSON, "", []}
   end
 
-  def decode_init(:stream, _req) do
-    {:stream, ""}
-  end
-
-  @doc false
-  def decode_chunk({:buffer, buffer, values}, data) do
-    with {:ok, new_values, buffer} <- split_lines(buffer, data) do
-      {:ok, nil, {:buffer, buffer, Enum.reverse(new_values, values)}}
-    end
-  end
-
-  def decode_chunk({:stream, buffer}, data) do
-    with {:ok, values, buffer} <- split_lines(buffer, data) do
-      {:ok, values, {:stream, buffer}}
-    end
+  def decode_init(:stream, req) do
+    {:stream, req.options[:json_library] || Req.JSON, ""}
   end
 
   @doc false
-  def decode_finish({:buffer, buffer, values}) do
-    with {:ok, tail} <- decode_tail(buffer) do
+  def decode_chunk({:buffer, json_library, buffer, values}, data) do
+    with {:ok, new_values, buffer} <- split_lines(json_library, buffer, data) do
+      {:ok, nil, {:buffer, json_library, buffer, Enum.reverse(new_values, values)}}
+    end
+  end
+
+  def decode_chunk({:stream, json_library, buffer}, data) do
+    with {:ok, values, buffer} <- split_lines(json_library, buffer, data) do
+      {:ok, values, {:stream, json_library, buffer}}
+    end
+  end
+
+  @doc false
+  def decode_finish({:buffer, json_library, buffer, values}) do
+    with {:ok, tail} <- decode_tail(json_library, buffer) do
       {:ok, Enum.reverse(values, tail)}
     end
   end
 
-  def decode_finish({:stream, buffer}) do
-    decode_tail(buffer)
+  def decode_finish({:stream, json_library, buffer}) do
+    decode_tail(json_library, buffer)
   end
 
   @doc false
@@ -66,38 +66,38 @@ defmodule Req.NDJSON do
     :ok
   end
 
-  defp split_lines(buffer, data) do
+  defp split_lines(json_library, buffer, data) do
     parts = String.split(buffer <> data, "\n")
     {lines, [buffer]} = Enum.split(parts, -1)
-    decode_lines(lines, [], buffer)
+    decode_lines(json_library, lines, [], buffer)
   end
 
-  defp decode_lines([line | lines], values, buffer) do
+  defp decode_lines(json_library, [line | lines], values, buffer) do
     if String.trim(line) == "" do
-      decode_lines(lines, values, buffer)
+      decode_lines(json_library, lines, values, buffer)
     else
-      with {:ok, value} <- decode_json(line) do
-        decode_lines(lines, [value | values], buffer)
+      with {:ok, value} <- decode_json(json_library, line) do
+        decode_lines(json_library, lines, [value | values], buffer)
       end
     end
   end
 
-  defp decode_lines([], values, buffer) do
+  defp decode_lines(_json_library, [], values, buffer) do
     {:ok, Enum.reverse(values), buffer}
   end
 
-  defp decode_tail(buffer) do
+  defp decode_tail(json_library, buffer) do
     if String.trim(buffer) == "" do
       {:ok, []}
     else
-      with {:ok, value} <- decode_json(buffer) do
+      with {:ok, value} <- decode_json(json_library, buffer) do
         {:ok, [value]}
       end
     end
   end
 
-  defp decode_json(binary) do
-    case JSON.decode(binary) do
+  defp decode_json(json_library, binary) do
+    case json_library.decode(binary) do
       {:ok, decoded} ->
         {:ok, decoded}
 

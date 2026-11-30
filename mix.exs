@@ -136,7 +136,8 @@ defmodule Req.MixProject do
       {:brotli, "~> 0.3.1", optional: true},
       {:aws_signature, "~> 0.4.3", only: :test},
       {:ex_doc, ">= 0.0.0", only: :docs, warn_if_outdated: true},
-      {:bandit, "~> 1.0", only: :test}
+      {:bandit, "~> 1.0", only: :test},
+      {:glazer, "~> 1.1", only: :test, manager: :mix, env: :dev}
     ]
   end
 
