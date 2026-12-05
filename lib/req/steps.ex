@@ -112,7 +112,9 @@ defmodule Req.Steps do
 
   ## Request Options
 
-    * `:base_url` - if set, the request URL is merged with this base URL.
+    * `:base_url` - if set, the request URL is merged with this base URL. Any `.` and
+      `..` segments in the resulting path are resolved, so `url: "../health"` with
+      `base_url: "https://example.org/api"` requests `https://example.org/health`.
 
       The base url can be a string, a `%URI{}` struct, a 0-arity function,
       or a `{mod, fun, args}` tuple describing a function to call.
@@ -160,13 +162,25 @@ defmodule Req.Steps do
             end
         end
 
-      %{request | url: URI.parse(join(base_url, request.url))}
+      %{request | url: remove_dot_segments(URI.parse(join(base_url, request.url)))}
     end
   end
 
   def put_base_url(request) do
     request
   end
+
+  # Resolves "." and ".." path segments (RFC 3986, section 5.2.4), so that a relative
+  # `:url` such as "../health" behaves as it does with `URI.merge/2`.
+  defp remove_dot_segments(%URI{path: path} = uri) when is_binary(path) do
+    if Enum.any?(String.split(path, "/"), &(&1 in [".", ".."])) do
+      URI.merge(uri, %URI{path: path, query: uri.query, fragment: uri.fragment})
+    else
+      uri
+    end
+  end
+
+  defp remove_dot_segments(uri), do: uri
 
   defp join(base, url) do
     case {:binary.last(base), to_string(url)} do
