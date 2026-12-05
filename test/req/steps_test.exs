@@ -56,6 +56,23 @@ defmodule Req.StepsTest do
       assert resp.body == "ok"
     end
 
+    test "with dot segments" do
+      %{req: req, url: url} =
+        serve("GET /health": &send_resp(&1, 200, "ok"))
+
+      resp = Req.stream!(req, base_url: "#{url}/api", url: "../health", retry: false)
+      assert resp.status == 200
+      assert resp.body == "ok"
+
+      resp = Req.stream!(req, base_url: "#{url}/api/v2/", url: "/../../health", retry: false)
+      assert resp.status == 200
+      assert resp.body == "ok"
+
+      resp = Req.stream!(req, base_url: "#{url}/api", url: "./../health?a=1", retry: false)
+      assert resp.status == 200
+      assert resp.body == "ok"
+    end
+
     test "function" do
       %{req: req, url: url} =
         serve_sequence(
