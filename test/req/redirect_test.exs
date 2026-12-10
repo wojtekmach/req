@@ -616,6 +616,7 @@ defmodule Req.RedirectTest do
     resp =
       Req.stream!(req,
         url: "#{url}/bucket/key",
+        redirect_trusted: true,
         aws_sigv4: [
           access_key_id: "AKIAIOSFODNN7EXAMPLE",
           secret_access_key: secret_access_key,
@@ -627,5 +628,72 @@ defmodule Req.RedirectTest do
     assert resp.status == 200
     assert resp.body == "object"
     assert URI.to_string(resp.request.url) == "http://127.0.0.1:#{url.port}/bucket/key"
+  end
+
+  @tag :capture_log
+  test "aws sigv4 is stripped on untrusted cross-origin redirect" do
+    %{req: req, url: url} =
+      serve(fn
+        conn when conn.host == "localhost" ->
+          assert ["AWS4-HMAC-SHA256 " <> _] = get_req_header(conn, "authorization")
+          assert ["session-token"] = get_req_header(conn, "x-amz-security-token")
+          send_redirect(conn, 307, "http://127.0.0.1:#{conn.port}#{conn.request_path}")
+
+        conn when conn.host == "127.0.0.1" ->
+          assert [] = get_req_header(conn, "authorization")
+          assert [] = get_req_header(conn, "x-amz-content-sha256")
+          assert [] = get_req_header(conn, "x-amz-date")
+          assert [] = get_req_header(conn, "x-amz-security-token")
+          assert ["127.0.0.1" <> _] = get_req_header(conn, "host")
+          send_resp(conn, 200, "ok")
+      end)
+
+    resp =
+      Req.stream!(req,
+        url: "#{url}/bucket/key",
+        headers: [
+          {"host", "localhost"},
+          {"x-amz-content-sha256", "caller-sha256"},
+          {"x-amz-date", "20200101T000000Z"},
+          {"x-amz-security-token", "caller-token"}
+        ],
+        aws_sigv4: [
+          access_key_id: "AKIAIOSFODNN7EXAMPLE",
+          secret_access_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+          token: "session-token",
+          service: :s3,
+          region: "us-west-2"
+        ]
+      )
+
+    assert resp.status == 200
+    assert resp.body == "ok"
+    refute Map.has_key?(resp.request.options, :aws_sigv4)
+  end
+
+  @tag :capture_log
+  test "caller-supplied x-amz-content-sha256 is preserved without :aws_sigv4, while x-amz-security-token is stripped" do
+    %{req: req, url: url} =
+      serve(fn
+        conn when conn.host == "localhost" ->
+          send_redirect(conn, 307, "http://127.0.0.1:#{conn.port}#{conn.request_path}")
+
+        conn when conn.host == "127.0.0.1" ->
+          assert ["caller-sha256"] = get_req_header(conn, "x-amz-content-sha256")
+          assert [] = get_req_header(conn, "x-amz-security-token")
+          send_resp(conn, 200, "ok")
+      end)
+
+    resp =
+      Req.stream!(req,
+        url: "#{url}/bucket/key",
+        headers: [
+          {"x-amz-content-sha256", "caller-sha256"},
+          {"x-amz-security-token", "caller-sts-token"}
+        ]
+      )
+
+    assert resp.status == 200
+    assert resp.body == "ok"
   end
 end

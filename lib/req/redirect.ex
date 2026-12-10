@@ -196,9 +196,18 @@ defmodule Req.Redirect do
          {url.host, url.scheme, url.port} do
       request
     else
-      request
-      |> Req.Request.delete_header("authorization")
-      |> Req.Request.delete_option(:auth)
+      request =
+        if request.options[:aws_sigv4] do
+          request
+          |> Req.Steps.drop_aws_sigv4_headers()
+          |> Req.Request.delete_header("host")
+        else
+          request
+          |> Req.Request.delete_header("authorization")
+          |> Req.Request.delete_header("x-amz-security-token")
+        end
+
+      Req.Request.drop_options(request, [:auth, :aws_sigv4])
     end
   end
 end
