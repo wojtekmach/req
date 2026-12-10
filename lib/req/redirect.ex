@@ -136,7 +136,7 @@ defmodule Req.Redirect do
     # assume put_params step already run so remove :params option so it's not applied again
     |> Req.Request.delete_option(:params)
     |> remove_credentials_if_untrusted(redirect_trusted, response.request.url, location_url)
-    |> change_method(response.status)
+    |> change_method(response.status, response.request.method)
     |> Map.replace!(:url, location_url)
   end
 
@@ -169,20 +169,22 @@ defmodule Req.Redirect do
   # > POST to GET for the subsequent request.
   #
   # Also see https://everything.curl.dev/http/redirects
-  defp change_method(%{method: :post} = request, status) when status in [301, 302] do
-    change_to_get(request)
+  defp change_method(request, status, orig_method)
+       when orig_method == :post and status in [301, 302] do
+    change_to_get(request, orig_method)
   end
 
-  defp change_method(%{method: method} = request, 303) when method not in [:get, :head] do
-    change_to_get(request)
+  defp change_method(request, 303, orig_method) when orig_method not in [:get, :head] do
+    change_to_get(request, orig_method)
   end
 
-  defp change_method(request, _status) do
+  defp change_method(request, _status, _orig_method) do
     request
   end
 
-  defp change_to_get(request) do
+  defp change_to_get(request, orig_method) do
     request
+    |> update_in([Access.key(:private)], &Map.put_new(&1, :req_redirect_method, orig_method))
     |> Map.merge(%{method: :get, body: nil})
     |> Req.Request.drop_options([:json, :form, :form_multipart])
     |> Req.Request.delete_header("content-type")
