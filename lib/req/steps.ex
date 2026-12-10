@@ -482,16 +482,26 @@ defmodule Req.Steps do
   def compress_body(request) do
     if request.body && request.options[:compress_body] &&
          Req.Request.get_header(request, "content-encoding") == [] do
-      body =
+      {body, request} =
         case request.body do
           iodata when is_binary(iodata) or is_list(iodata) ->
-            Req.Gzip.encode_to_iodata(iodata)
+            compressed = Req.Gzip.encode_to_iodata(iodata)
+
+            request =
+              if Req.Request.get_header(request, "content-length") != [] do
+                Req.merge(request, headers: [content_length: IO.iodata_length(compressed)])
+              else
+                request
+              end
+
+            {compressed, request}
 
           fun when is_function(fun, 1) ->
             raise ArgumentError, "compress_body does not support req_body_fun"
 
           enumerable ->
-            Req.Gzip.encode_to_stream(enumerable)
+            {Req.Gzip.encode_to_stream(enumerable),
+             Req.Request.delete_header(request, "content-length")}
         end
 
       request
