@@ -538,6 +538,11 @@ defmodule Req.Steps do
     "x-amz-security-token"
   ]
 
+  @doc false
+  def drop_aws_sigv4_headers(request) do
+    update_in(request.headers, &Req.Fields.drop(&1, @aws_sigv4_generated_headers))
+  end
+
   @doc """
   Signs request with AWS Signature Version 4.
 
@@ -620,10 +625,7 @@ defmodule Req.Steps do
 
       aws_options = ensure_aws_service(aws_options, request.url)
 
-      request =
-        Enum.reduce(@aws_sigv4_generated_headers, request, fn header, request ->
-          Req.Request.delete_header(request, header)
-        end)
+      request = drop_aws_sigv4_headers(request)
 
       {body, options} =
         case request.body do
