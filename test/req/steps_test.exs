@@ -466,6 +466,7 @@ defmodule Req.StepsTest do
       %{req: req} =
         serve(
           "POST /": fn conn ->
+            assert get_req_header(conn, "content-length") == []
             assert {:ok, body, conn} = read_body(conn)
 
             # Req.Plug decompresses the request body and strips content-encoding
@@ -485,6 +486,7 @@ defmodule Req.StepsTest do
       resp =
         Req.stream!(req,
           method: :post,
+          headers: [content_length: "6"],
           body: Stream.take(~w[foo foo foo], 2),
           compress_body: true
         )
@@ -527,6 +529,63 @@ defmodule Req.StepsTest do
       resp = Req.stream!(req, compress_body: true)
       assert resp.status == 200
       assert resp.body == "ok"
+    end
+
+    @tag :transport
+    @tag skip: adapter() == :plug
+    test "updates content-length for compressed multipart iodata body" do
+      %{url: url} =
+        start_http_server(fn conn ->
+          assert get_req_header(conn, "content-encoding") == ["gzip"]
+          assert [len] = get_req_header(conn, "content-length")
+          assert {:ok, body, conn} = read_body(conn)
+          assert String.to_integer(len) == byte_size(body)
+          assert :zlib.gunzip(body) =~ "hello"
+          send_resp(conn, 200, "ok")
+        end)
+
+      resp =
+        Req.stream!(
+          Req.new(url: url, adapter: adapter_fun()),
+          method: :post,
+          form_multipart: [text: String.duplicate("hello", 100)],
+          compress_body: true
+        )
+
+      assert resp.status == 200
+      assert resp.body == "ok"
+    end
+
+    test "updates content-length for compressed iodata across adapters and Req.Plug" do
+      %{req: req} =
+        serve(
+          "POST /": fn conn ->
+            assert [len] = get_req_header(conn, "content-length")
+            assert {:ok, body, conn} = read_body(conn)
+            assert String.to_integer(len) == byte_size(body)
+
+            body =
+              case get_req_header(conn, "content-encoding") do
+                ["gzip"] -> :zlib.gunzip(body)
+                [] -> body
+              end
+
+            send_resp(conn, 200, body)
+          end
+        )
+
+      payload = String.duplicate("hello", 100)
+
+      resp =
+        Req.stream!(req,
+          method: :post,
+          headers: [content_length: Integer.to_string(byte_size(payload))],
+          body: payload,
+          compress_body: true
+        )
+
+      assert resp.status == 200
+      assert resp.body == payload
     end
   end
 

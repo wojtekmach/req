@@ -254,25 +254,36 @@ if Code.ensure_loaded?(Plug) do
     defp call_conn(request, req_body) do
       plug = request.options.plug
 
-      {req_body, request} =
+      {req_body, plug_headers} =
         case Req.Request.get_header(request, "content-encoding") do
           [] ->
-            {req_body, request}
+            {req_body, request.headers}
 
           [encoding] when encoding in ["gzip", "x-gzip"] ->
             case Req.Gzip.decode(req_body) do
               {:ok, req_body} ->
-                {req_body, Req.Request.delete_header(request, "content-encoding")}
+                headers = Req.Fields.delete(request.headers, "content-encoding")
+
+                headers =
+                  if Req.Fields.get_values(headers, "content-length") != [] do
+                    headers
+                    |> Req.Fields.delete("content-length")
+                    |> Req.Fields.put("content-length", Integer.to_string(byte_size(req_body)))
+                  else
+                    headers
+                  end
+
+                {req_body, headers}
 
               {:error, exception} ->
                 raise exception
             end
 
           _other ->
-            {req_body, request}
+            {req_body, request.headers}
         end
 
-      req_headers = Req.Fields.get_list(request.headers)
+      req_headers = Req.Fields.get_list(plug_headers)
 
       parser_opts =
         Plug.Parsers.init(
