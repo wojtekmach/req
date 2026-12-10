@@ -30,11 +30,11 @@ defmodule Req.NDJSON do
 
   @doc false
   def decode_init(:buffer) do
-    {:buffer, "", []}
+    {:buffer, [], []}
   end
 
   def decode_init(:stream) do
-    {:stream, ""}
+    {:stream, []}
   end
 
   @doc false
@@ -67,26 +67,45 @@ defmodule Req.NDJSON do
   end
 
   defp split_lines(buffer, data) do
-    parts = String.split(buffer <> data, "\n")
-    {lines, [buffer]} = Enum.split(parts, -1)
-    decode_lines(lines, [], buffer)
+    case :binary.split(data, "\n", [:global]) do
+      [""] ->
+        {:ok, [], buffer}
+
+      [fragment] ->
+        {:ok, [], [copy_sub_binary(fragment) | buffer]}
+
+      [first | rest] ->
+        first_line = IO.iodata_to_binary(Enum.reverse(buffer, [first]))
+        decode_lines([first_line | rest], [])
+    end
   end
 
-  defp decode_lines([line | lines], values, buffer) do
+  defp copy_sub_binary(bin) do
+    if byte_size(bin) < :binary.referenced_byte_size(bin) do
+      :binary.copy(bin)
+    else
+      bin
+    end
+  end
+
+  defp decode_lines([""], values), do: {:ok, Enum.reverse(values), []}
+  defp decode_lines([tail], values), do: {:ok, Enum.reverse(values), [copy_sub_binary(tail)]}
+
+  defp decode_lines([line | lines], values) do
     if String.trim(line) == "" do
-      decode_lines(lines, values, buffer)
+      decode_lines(lines, values)
     else
       with {:ok, value} <- decode_json(line) do
-        decode_lines(lines, [value | values], buffer)
+        decode_lines(lines, [value | values])
       end
     end
   end
 
-  defp decode_lines([], values, buffer) do
-    {:ok, Enum.reverse(values), buffer}
-  end
+  defp decode_tail([]), do: {:ok, []}
 
   defp decode_tail(buffer) do
+    buffer = buffer |> Enum.reverse() |> IO.iodata_to_binary()
+
     if String.trim(buffer) == "" do
       {:ok, []}
     else
