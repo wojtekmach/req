@@ -53,13 +53,14 @@ defmodule Req.Retry do
 
   @doc false
   def stream(%Req.Request{} = req, acc, fun, state, next) do
+    req = update_in(req.private, &Map.delete(&1, :req_redirect_method))
     stream(req, acc, fun, state, next, _count = 0)
   end
 
   defp stream(req, acc, fun, state, next, count) do
     case next.(req, acc, fun, state) do
-      {:ok, resp, _acc, _state} = result ->
-        if retry(resp.request, resp, count) do
+      {:ok, resp, next_acc, next_state} ->
+        if retry(resp.request, resp, count, retry_method(resp)) do
           with %Req.Response.Async{} <- resp.body do
             Req.cancel_async_response(resp)
           end
@@ -67,27 +68,38 @@ defmodule Req.Retry do
           req = put_in(req.private[:req_retry_count], count + 1)
           stream(req, acc, fun, state, next, count + 1)
         else
-          result
+          {:ok, clear_redirect_method(resp), next_acc, next_state}
         end
 
-      {{:error, exception}, resp, _acc, _state} = result ->
-        if retry(resp.request, exception, count) do
+      {{:error, exception}, resp, next_acc, next_state} ->
+        if retry(resp.request, exception, count, retry_method(resp)) do
           req = put_in(req.private[:req_retry_count], count + 1)
           stream(req, acc, fun, state, next, count + 1)
         else
-          result
+          {{:error, exception}, clear_redirect_method(resp), next_acc, next_state}
         end
 
-      {:halt, _resp, _acc, _state} = result ->
-        result
+      {:halt, resp, next_acc, next_state} ->
+        {:halt, clear_redirect_method(resp), next_acc, next_state}
     end
   end
 
-  defp retry(req, response_or_exception, count) do
+  defp retry_method(resp) do
+    Map.get(resp.request.private, :req_redirect_method, resp.request.method)
+  end
+
+  defp clear_redirect_method(%{request: %Req.Request{private: private} = request} = resp)
+       when is_map_key(private, :req_redirect_method) do
+    %{resp | request: %{request | private: Map.delete(private, :req_redirect_method)}}
+  end
+
+  defp clear_redirect_method(resp), do: resp
+
+  defp retry(req, response_or_exception, count, method) do
     retry =
       case Map.get(req.options, :retry, :safe_transient) do
         :safe_transient ->
-          req.method in [:get, :head] and transient?(response_or_exception)
+          method in [:get, :head] and transient?(response_or_exception)
 
         :transient ->
           transient?(response_or_exception)
@@ -100,7 +112,7 @@ defmodule Req.Retry do
 
         :safe ->
           IO.warn("setting `retry: :safe` is deprecated in favour of `retry: :safe_transient`")
-          req.method in [:get, :head] and transient?(response_or_exception)
+          method in [:get, :head] and transient?(response_or_exception)
 
         :never ->
           IO.warn("setting `retry: :never` is deprecated in favour of `retry: false`")

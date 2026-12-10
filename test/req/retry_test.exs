@@ -272,6 +272,101 @@ defmodule Req.RetryTest do
   end
 
   @tag :capture_log
+  test "retry: :safe_transient does not retry POST after redirect to GET" do
+    pid = self()
+
+    %{req: request} =
+      serve(
+        "POST /": fn conn ->
+          send(pid, :post)
+
+          conn
+          |> put_resp_header("location", "/next")
+          |> send_resp(302, "")
+        end,
+        "GET /next": fn conn ->
+          send(pid, :get)
+          send_resp(conn, 500, "oops")
+        end
+      )
+
+    request = Req.merge(request, retry: :safe_transient, retry_delay: 1)
+
+    resp = Req.stream!(request, method: :post)
+    assert resp.status == 500
+    assert resp.body == "oops"
+    assert_received :post
+    assert_received :get
+    refute_received _
+  end
+
+  @tag :capture_log
+  test "retry sees post-step method, url host, and retry option" do
+    pid = self()
+
+    %{req: request, url: url} =
+      serve(
+        "GET /": fn conn ->
+          send(pid, :ping)
+          send_resp(conn, 500, "oops")
+        end,
+        "POST /": fn conn ->
+          send(pid, :post)
+          send_resp(conn, 500, "oops")
+        end
+      )
+
+    # Custom callback sees resolved url.host when using base_url + relative path
+    retry_fun = fn req, _resp ->
+      assert req.url.host == url.host
+      send(pid, :retry_called)
+      false
+    end
+
+    resp = Req.stream!(request, base_url: url, url: "/", retry: retry_fun)
+    assert resp.status == 500
+    assert_received :retry_called
+    assert_received :ping
+    refute_received _
+
+    # Step changing GET -> POST prevents :safe_transient retry even across 303 redirect
+    %{req: step_redirect_req} =
+      serve(
+        "POST /": fn conn ->
+          send(pid, :step_post)
+          conn |> put_resp_header("location", "/next") |> send_resp(303, "")
+        end,
+        "GET /next": fn conn ->
+          send(pid, :step_get)
+          send_resp(conn, 500, "oops")
+        end
+      )
+
+    step_post =
+      Req.Request.prepend_request_steps(step_redirect_req,
+        to_post: fn req -> %{req | method: :post} end
+      )
+
+    step_resp = Req.stream!(step_post, retry: :safe_transient, retry_delay: 1)
+    assert step_resp.status == 500
+    assert step_resp.request.method == :get
+    refute Map.has_key?(step_resp.request.private, :req_redirect_method)
+    assert_received :step_post
+    assert_received :step_get
+    refute_received _
+
+    # Step disabling :retry stops retries
+    step_no_retry =
+      Req.Request.prepend_request_steps(request,
+        disable_retry: fn req -> Req.Request.put_option(req, :retry, false) end
+      )
+
+    assert Req.stream!(step_no_retry, retry: :transient, retry_delay: 1).status == 500
+    assert_received :ping
+    refute_received _
+  end
+
+  @tag :capture_log
   test "retry: :transient retries on POST" do
     pid = self()
 
@@ -513,5 +608,54 @@ defmodule Req.RetryTest do
     assert_received :step_ran
     assert_received :step_ran
     refute_received _
+  end
+
+  @tag :capture_log
+  test "reusing resp.request captured inside Req.stream after POST redirect still retries GET" do
+    pid = self()
+    counter = :atomics.new(1, [])
+
+    %{req: req, url: url} =
+      serve(fn
+        %{method: "POST", request_path: "/submit"} = conn ->
+          send(pid, :post)
+
+          conn
+          |> put_resp_header("location", "#{conn.scheme}://#{conn.host}:#{conn.port}/result")
+          |> send_resp(303, "see other")
+
+        %{method: "GET", request_path: "/result"} = conn ->
+          send(pid, :result_get)
+          send_resp(conn, 200, "done")
+
+        %{method: "GET", request_path: "/health"} = conn ->
+          attempt = :atomics.add_get(counter, 1, 1)
+          send(pid, {:health, attempt})
+
+          if attempt == 1 do
+            send_resp(conn, 503, "retry")
+          else
+            send_resp(conn, 200, "ok")
+          end
+      end)
+
+    {:ok, _resp, captured_req} =
+      Req.stream(
+        req,
+        nil,
+        fn _data, resp, _acc -> {:cont, resp.request} end,
+        method: :post,
+        url: "#{url}/submit"
+      )
+
+    assert %{status: 200, body: "ok"} =
+             Req.get!(%{captured_req | url: URI.merge(captured_req.url, "/health")},
+               retry_delay: 1
+             )
+
+    assert_received :post
+    assert_received :result_get
+    assert_received {:health, 1}
+    assert_received {:health, 2}
   end
 end
