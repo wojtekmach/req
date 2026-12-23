@@ -336,6 +336,46 @@ defmodule Req.RedirectTest do
            end) =~ "[debug] redirecting to http://127.0.0.1:#{url.port}/ok\n"
   end
 
+  test "cookie same host" do
+    %{req: req, url: url} =
+      serve(fn
+        conn when conn.request_path == "/redirect" ->
+          send_redirect(conn, 302, "/ok")
+
+        conn when conn.request_path == "/ok" ->
+          assert ["a=1"] = get_req_header(conn, "cookie")
+          send_resp(conn, 200, "ok")
+      end)
+
+    resp =
+      Req.stream!(req,
+        base_url: url,
+        url: "/redirect",
+        headers: [cookie: "a=1"],
+        redirect_log_level: false
+      )
+
+    assert resp.status == 200
+    assert resp.body == "ok"
+  end
+
+  test "cookie different host" do
+    %{req: req} =
+      serve(fn
+        conn when conn.host == "localhost" ->
+          assert ["a=1"] = get_req_header(conn, "cookie")
+          send_redirect(conn, 301, "http://127.0.0.1:#{conn.port}/ok")
+
+        conn when conn.host == "127.0.0.1" ->
+          assert [] = get_req_header(conn, "cookie")
+          send_resp(conn, 200, "ok")
+      end)
+
+    resp = Req.stream!(req, headers: [cookie: "a=1"], redirect_log_level: false)
+    assert resp.status == 200
+    assert resp.body == "ok"
+  end
+
   @tag :transport
   test "auth different port" do
     %{url: untrusted_url} =
