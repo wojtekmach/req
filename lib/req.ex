@@ -340,9 +340,9 @@ defmodule Req do
 
     * `:redirect` - if set to `false`, disables automatic response redirects. Defaults to `true`.
 
-    * `:redirect_trusted` - by default, authorization credentials are only sent on redirects
-      with the same host, scheme and port. If `:redirect_trusted` is set to `true`, credentials
-      will be sent to any host. Defaults to `false`.
+    * `:redirect_trusted` - by default, authorization credentials and the `cookie` header are
+      only sent on redirects with the same host, scheme and port. If `:redirect_trusted` is set
+      to `true`, they will be sent to any host. Defaults to `false`.
 
     * `:redirect_log_level` - the log level to emit redirect logs at. Can also be set
       to `false` to disable logging these messages. Defaults to `:debug`.
