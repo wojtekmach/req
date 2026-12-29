@@ -118,7 +118,7 @@ defmodule Req.Utils do
 
   defp canonical_query(query) do
     for item <- String.split(query, "&", trim: true) do
-      case String.split(item, "=") do
+      case String.split(item, "=", parts: 2) do
         [name, value] -> [name, "=", value]
         [name] -> [name, "="]
       end
