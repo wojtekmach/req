@@ -80,6 +80,45 @@ defmodule Req.UtilsTest do
                Enum.map(signature3, fn {name, value} -> {String.downcase(name), value} end)
     end
 
+    test "query value containing equals signs" do
+      options = [
+        access_key_id: "dummy-access-key-id",
+        secret_access_key: "dummy-secret-access-key",
+        region: "dummy-region",
+        service: "s3",
+        datetime: ~U[2024-01-01 09:00:00Z],
+        method: :get,
+        url: "https://s3/foo?b=2&token=abc==",
+        headers: [],
+        body: ""
+      ]
+
+      headers1 = Req.Utils.aws_sigv4_headers(options)
+
+      headers2 =
+        Req.Utils.aws_sigv4_headers(Keyword.put(options, :url, "https://s3/foo?token=abc==&b=2"))
+
+      assert List.keyfind(headers1, "authorization", 0) ==
+               List.keyfind(headers2, "authorization", 0)
+
+      signature =
+        :aws_signature.sign_v4(
+          Keyword.fetch!(options, :access_key_id),
+          Keyword.fetch!(options, :secret_access_key),
+          Keyword.fetch!(options, :region),
+          Keyword.fetch!(options, :service),
+          Keyword.fetch!(options, :datetime) |> NaiveDateTime.to_erl(),
+          Keyword.fetch!(options, :method) |> Atom.to_string() |> String.upcase(),
+          Keyword.fetch!(options, :url),
+          [{"host", "s3"}],
+          Keyword.fetch!(options, :body),
+          Keyword.take(options, [:body_digest])
+        )
+
+      assert headers1 ==
+               Enum.map(signature, fn {name, value} -> {String.downcase(name), value} end)
+    end
+
     test "duplicate header values" do
       options = [
         access_key_id: "dummy-access-key-id",
